@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import time
 import sys
 from collections import deque
 from dataclasses import dataclass
@@ -364,6 +365,7 @@ def run_episode(
             replay_images.append(img)
 
             if len(action_queue) == 0:
+                _t0 = time.time()
                 actions, actual_iters, final_kl, first_state = get_action(
                     cfg,
                     model,
@@ -376,6 +378,8 @@ def run_episode(
                     use_minivlm=cfg.use_minivlm,
                     warm_start_state=warm_start_state
                 )
+                _ms = (time.time() - _t0) * 1000
+                print(f"[e-call] t={t:4d} | K={actual_iters} | predict={_ms:6.1f}ms", flush=True)
                 warm_start_state = first_state
 
                 if actual_iters is not None:

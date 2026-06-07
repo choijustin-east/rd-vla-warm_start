@@ -1,4 +1,5 @@
 import math
+import time
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -259,6 +260,7 @@ class VLARecurrent(nn.Module):
             actual_iter = 0
             final_kl = None
             with torch.no_grad():
+                _t_r0 = time.time()
                 states_list = []
                 for it in range(max_iter):
                     state = self._run_one_iteration(state, prelude_out, h_a, h_t, p)
@@ -282,8 +284,11 @@ class VLARecurrent(nn.Module):
                                 break
                     prev_output = curr_output
 
+            _t_r_ms = (time.time() - _t_r0) * 1000
             mid = max(0, actual_iter // 2 - 1)
             first_state = states_list[mid]
+            _warm_in = "WARM" if warm_start_state is not None else "noise"
+            print(f"[VERIFY] {_warm_in} K={actual_iter} idx={mid} R_time={_t_r_ms:.1f}ms", flush=True)
             return self._get_output(state, h_a, h_t, p), actual_iter, final_kl, first_state
 
         # Fixed iterations
