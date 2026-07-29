@@ -195,6 +195,14 @@ class VLARecurrent(nn.Module):
         self._last_get_output_timing = None
         self._init_weights()
 
+        self.eval_stats = {
+            "K_list": [],
+            "coda_call_count": 0,
+            "coda_time_ms": 0.0,
+            "recurrent_time_ms": 0.0,
+            "latency_ms_list": [],
+        }
+
     def _init_weights(self):
         cfg = self.cfg
         weight_std = cfg.weight_std
@@ -351,6 +359,7 @@ class VLARecurrent(nn.Module):
                 output_proj_ms_list.append(timing["output_proj_ms"])
 
             with torch.no_grad():
+                _t_r0 = time.time()
                 for it in range(max_iter):
                     if profile_coda_cost:
                         run_one_iteration_start = self._sync_time()
@@ -400,7 +409,10 @@ class VLARecurrent(nn.Module):
 
                     action_mse = None
                     if should_call_coda:
+                        _coda_t0 = time.perf_counter()
                         curr_output = self._get_output(state, h_a, h_t, p, profile=profile_coda_cost)
+                        self.eval_stats["coda_time_ms"] += (time.perf_counter() - _coda_t0) * 1000
+                        self.eval_stats["coda_call_count"] += 1
                         if profile_coda_cost:
                             append_get_output_timing()
                             convergence_check_start = self._sync_time()
@@ -453,6 +465,10 @@ class VLARecurrent(nn.Module):
                     prev_state = state.detach()
                     if adaptive_stop:
                         break
+
+            _t_r_ms = (time.time() - _t_r0) * 1000
+            self.eval_stats["recurrent_time_ms"] += _t_r_ms
+            self.eval_stats["K_list"].append(actual_iter)
 
             if use_cached_final_output and curr_output is not None:
                 final_output = curr_output

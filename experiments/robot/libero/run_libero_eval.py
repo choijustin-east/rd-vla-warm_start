@@ -156,6 +156,9 @@ class GenerateConfig:
     # JSON results logging
     json_log_file: str = ""           # Path to save JSON results (empty = disabled)
 
+    # Perf comparison logging
+    run_label: str = "unnamed"        # Label to distinguish runs in results/perf_comparison.jsonl
+
     # Step-level recurrence metric log.
     # If empty, the path will be derived from json_log_file.
     step_log_file: str = ""
@@ -229,6 +232,13 @@ def save_rollout_video_with_stats(
     if log_file is not None:
         log_file.write(msg + "\n")
     return mp4_path
+
+
+def append_perf_jsonl(record, path="results/perf_comparison.jsonl"):
+    """Append a single perf record as one line to a JSON Lines file."""
+    os.makedirs("results", exist_ok=True)
+    with open(path, "a") as f:
+        f.write(json.dumps(record) + "\n")
 
 
 def initialize_model(cfg: GenerateConfig):
@@ -639,6 +649,8 @@ def run_episode(
                     torch.cuda.synchronize()
                 action_latency_ms = (time.perf_counter() - action_start) * 1000.0
                 episode_action_latencies_ms.append(action_latency_ms)
+                if action_head is not None:
+                    action_head.model.eval_stats["latency_ms_list"].append(action_latency_ms)
                 log_message(
                     f"  Action inference latency: {action_latency_ms:.2f} ms, iters={actual_iters}",
                     log_file,
@@ -847,7 +859,8 @@ def run_task(
     total_episodes=0,
     total_successes=0,
     log_file=None,
-    save_version=None
+    save_version=None,
+    overall_stats=None,
 ):
     """Run evaluation for a single task."""
     task = task_suite.get_task(task_id)
@@ -873,6 +886,15 @@ def run_task(
 
         log_message(f"Starting episode {task_episodes + 1}...", log_file)
 
+        if action_head is not None:
+            action_head.model.eval_stats = {
+                "K_list": [],
+                "coda_call_count": 0,
+                "coda_time_ms": 0.0,
+                "recurrent_time_ms": 0.0,
+                "latency_ms_list": [],
+            }
+
         # 원본 run_episode 호출 코드
         # success, replay_images, episode_iters, replay_stats = run_episode(
         #     cfg, env, task_description, model, resize_size, processor,
@@ -888,6 +910,32 @@ def run_task(
             task_id=task_id,
             episode_idx=episode_idx,
         )
+
+        if action_head is not None:
+            ep_stats = action_head.model.eval_stats
+            ep_K_arr = np.array(ep_stats["K_list"]) if ep_stats["K_list"] else np.array([0.0])
+            episode_record = {
+                "run_label": cfg.run_label,
+                "task_id": task_id,
+                "task_name": task_description,
+                "episode_id": episode_idx,
+                "success": bool(success),
+                "avg_K": float(np.mean(ep_K_arr)),
+                "std_K": float(np.std(ep_K_arr)),
+                "coda_call_count": ep_stats["coda_call_count"],
+                "coda_time_ms": ep_stats["coda_time_ms"],
+                "recurrent_time_ms": ep_stats["recurrent_time_ms"],
+                "action_prediction_count": len(ep_stats["K_list"]),
+                "avg_latency_ms": float(np.mean(ep_stats["latency_ms_list"])) if ep_stats["latency_ms_list"] else 0.0,
+            }
+            append_perf_jsonl(episode_record)
+
+            if overall_stats is not None:
+                overall_stats["K_list"].extend(ep_stats["K_list"])
+                overall_stats["coda_call_count"] += ep_stats["coda_call_count"]
+                overall_stats["coda_time_ms"] += ep_stats["coda_time_ms"]
+                overall_stats["recurrent_time_ms"] += ep_stats["recurrent_time_ms"]
+                overall_stats["latency_ms_list"].extend(ep_stats["latency_ms_list"])
 
         if episode_iters:
             ep_avg = np.mean(episode_iters)
@@ -986,6 +1034,13 @@ def eval_libero(cfg: GenerateConfig) -> float:
 
     total_episodes, total_successes = 0, 0
     full_results = {"config": str(cfg), "tasks": {}}
+    overall_stats = {
+        "K_list": [],
+        "coda_call_count": 0,
+        "coda_time_ms": 0.0,
+        "recurrent_time_ms": 0.0,
+        "latency_ms_list": [],
+    }
 
     if cfg.task_id is not None:
         task_ids = [cfg.task_id]
@@ -1009,7 +1064,8 @@ def eval_libero(cfg: GenerateConfig) -> float:
             total_episodes,
             total_successes,
             log_file,
-            cfg.save_version
+            cfg.save_version,
+            overall_stats=overall_stats,
         )
         task = task_suite.get_task(task_id)
         full_results["tasks"][task.name] = task_stats
@@ -1039,6 +1095,35 @@ def eval_libero(cfg: GenerateConfig) -> float:
     log_message(f"Total episodes: {total_episodes}", log_file)
     log_message(f"Total successes: {total_successes}", log_file)
     log_message(f"Overall success rate: {final_success_rate:.4f} ({final_success_rate * 100:.1f}%)", log_file)
+
+    if action_head is not None:
+        K_arr = np.array(overall_stats["K_list"]) if overall_stats["K_list"] else np.array([0.0])
+        perf_record = {
+            "run_label": cfg.run_label,
+            "task_id": "overall",
+            "avg_K": float(np.mean(K_arr)),
+            "std_K": float(np.std(K_arr)),
+            "coda_call_count": overall_stats["coda_call_count"],
+            "coda_time_ms": overall_stats["coda_time_ms"],
+            "recurrent_time_ms": overall_stats["recurrent_time_ms"],
+            "success_rate": final_success_rate,
+            "action_prediction_count": len(overall_stats["K_list"]),
+            "avg_latency_ms": float(np.mean(overall_stats["latency_ms_list"])) if overall_stats["latency_ms_list"] else 0.0,
+        }
+        log_message(f"=== Perf comparison ({cfg.run_label}) ===", log_file)
+        for k, v in perf_record.items():
+            log_message(f"  {k}: {v}", log_file)
+
+        summary_path = "results/perf_comparison_summary.json"
+        os.makedirs("results", exist_ok=True)
+        existing = []
+        if os.path.exists(summary_path):
+            with open(summary_path, "r") as f:
+                existing = json.load(f)
+        existing.append(perf_record)
+        with open(summary_path, "w") as f:
+            json.dump(existing, f, indent=2)
+        log_message(f"Appended overall perf record to {summary_path}", log_file)
 
     if cfg.use_wandb:
         wandb.log(
