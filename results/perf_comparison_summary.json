@@ -1,0 +1,14 @@
+[
+  {
+    "run_label": "coda_only",
+    "task_id": "overall",
+    "avg_K": 7.757413509060956,
+    "std_K": 1.7755102935919895,
+    "coda_call_count": 8367,
+    "coda_time_ms": 5055.409921333194,
+    "recurrent_time_ms": 28867.016553878784,
+    "success_rate": 0.85,
+    "action_prediction_count": 2428,
+    "avg_latency_ms": 43.21259235398602
+  }
+]
