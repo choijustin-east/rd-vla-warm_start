@@ -105,6 +105,7 @@ def get_action(
     proprio_projector: Optional[torch.nn.Module] = None,
     use_film: bool = False,
     use_minivlm: bool = False,
+    warm_start_state=None,
 ) -> Union[List[np.ndarray], np.ndarray]:
     """Query the model to get action predictions."""
     with torch.no_grad():
@@ -132,7 +133,8 @@ def get_action(
                 action_head=action_head,
                 proprio_projector=proprio_projector,
                 use_film=use_film,
-                use_minivlm=use_minivlm
+                use_minivlm=use_minivlm,
+                warm_start_state=warm_start_state,
             )
         else:
             raise ValueError(f"Unsupported model family: {cfg.model_family}")

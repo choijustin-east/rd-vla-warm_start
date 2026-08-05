@@ -791,6 +791,7 @@ class OpenVLAForActionPrediction(PrismaticForConditionalGeneration):
         latent_precheck_thresh=0.12,
         latent_precheck_min_iter=2,
         latent_precheck_force_interval=0,
+        warm_start_state=None,
     ):
         """Run L1 regression-based continuous action prediction or discrete action tokens prediction."""
 
@@ -854,6 +855,7 @@ class OpenVLAForActionPrediction(PrismaticForConditionalGeneration):
                 latent_precheck_thresh=latent_precheck_thresh,
                 latent_precheck_min_iter=latent_precheck_min_iter,
                 latent_precheck_force_interval=latent_precheck_force_interval,
+                warm_start_state=warm_start_state,
             )
             # Handle convergence-based return (output, num_iters, final_kl) vs fixed return (output)
             actual_iters = None
@@ -906,6 +908,7 @@ class OpenVLAForActionPrediction(PrismaticForConditionalGeneration):
         latent_precheck_thresh: float = 0.12,
         latent_precheck_min_iter: int = 2,
         latent_precheck_force_interval: int = 0,
+        warm_start_state=None,
         **kwargs: str,
     ) -> np.ndarray:
 
@@ -968,6 +971,7 @@ class OpenVLAForActionPrediction(PrismaticForConditionalGeneration):
             latent_precheck_thresh=latent_precheck_thresh,
             latent_precheck_min_iter=latent_precheck_min_iter,
             latent_precheck_force_interval=latent_precheck_force_interval,
+            warm_start_state=warm_start_state,
             )
 
         # Unnormalize predicted actions

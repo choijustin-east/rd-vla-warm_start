@@ -278,7 +278,8 @@ class VLARecurrent(nn.Module):
                 use_latent_precheck: bool = False,
                 latent_precheck_thresh: float = 0.12,
                 latent_precheck_min_iter: int = 2,
-                latent_precheck_force_interval: int = 0, **kwargs) -> torch.Tensor:
+                latent_precheck_force_interval: int = 0,
+                warm_start_state: torch.Tensor = None, **kwargs) -> torch.Tensor:
         B = h_a.size(0)
         device, dtype = h_a.device, h_a.dtype
 
@@ -289,7 +290,11 @@ class VLARecurrent(nn.Module):
                 x = layer(x, h_a[:, self.prelude_vlm_layers[i]], h_t[:, self.prelude_vlm_layers[i]], p)
         prelude_out = x
 
-        state = self.init_state(B, device, dtype)
+        if warm_start_state is not None:
+            state = warm_start_state.to(device=device, dtype=dtype)
+        else:
+            state = self.init_state(B, device, dtype)
+        first_state = None
         self.last_recurrence_debug = None
         self._last_get_output_timing = None
 
@@ -360,6 +365,7 @@ class VLARecurrent(nn.Module):
 
             with torch.no_grad():
                 _t_r0 = time.time()
+                states_list = []
                 for it in range(max_iter):
                     if profile_coda_cost:
                         run_one_iteration_start = self._sync_time()
@@ -406,6 +412,8 @@ class VLARecurrent(nn.Module):
                         latent_precheck_called_iters.append(int(actual_iter))
                     else:
                         latent_precheck_skipped_iters.append(int(actual_iter))
+
+                    states_list.append(state.clone())
 
                     action_mse = None
                     if should_call_coda:
@@ -470,6 +478,13 @@ class VLARecurrent(nn.Module):
             self.eval_stats["recurrent_time_ms"] += _t_r_ms
             self.eval_stats["K_list"].append(actual_iter)
 
+            if states_list:
+                mid = min(max(0, actual_iter // 2 - 1), len(states_list) - 1)
+                first_state = states_list[mid]
+            else:
+                mid = None
+                first_state = None
+
             if use_cached_final_output and curr_output is not None:
                 final_output = curr_output
             else:
@@ -484,6 +499,7 @@ class VLARecurrent(nn.Module):
                 "K_t": int(actual_iter),
                 "max_iter": int(max_iter),
                 "adaptive_stop": adaptive_stop,
+                "first_state": first_state,
                 "metric_name": "mse_between_action_outputs",
                 "iteration_mse": conv_score_list,
                 "iteration_metric_values": conv_score_list,
@@ -665,7 +681,8 @@ class ActionHeadRecurrent(nn.Module):
                        kl_thresh=0.001, cos_thresh=0.999, max_iter=32,
                        profile_coda_cost=False, use_cached_final_output=False,
                        use_latent_precheck=False, latent_precheck_thresh=0.12,
-                       latent_precheck_min_iter=2, latent_precheck_force_interval=0, **kwargs):
+                       latent_precheck_min_iter=2, latent_precheck_force_interval=0,
+                       warm_start_state=None, **kwargs):
         B = actions_hidden_states.shape[0]
         proprio = proprio.reshape(B, -1).to(torch.bfloat16)
         proprio_features = proprio_projector(proprio).unsqueeze(1)
@@ -679,4 +696,5 @@ class ActionHeadRecurrent(nn.Module):
                          use_latent_precheck=use_latent_precheck,
                          latent_precheck_thresh=latent_precheck_thresh,
                          latent_precheck_min_iter=latent_precheck_min_iter,
-                         latent_precheck_force_interval=latent_precheck_force_interval)
+                         latent_precheck_force_interval=latent_precheck_force_interval,
+                         warm_start_state=warm_start_state)

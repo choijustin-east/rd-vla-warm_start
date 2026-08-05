@@ -341,6 +341,7 @@ def get_vla_action(
     action_head: Optional[torch.nn.Module] = None,
     proprio_projector: Optional[torch.nn.Module] = None,
     use_film: bool = False, use_minivlm: bool = False,
+    warm_start_state=None,
 ) -> List[np.ndarray]:
     with torch.inference_mode():
         all_images = [obs["full_image"]]
@@ -419,6 +420,7 @@ def get_vla_action(
                 latent_precheck_thresh=getattr(cfg, "latent_precheck_thresh", 0.12),
                 latent_precheck_min_iter=getattr(cfg, "latent_precheck_min_iter", 2),
                 latent_precheck_force_interval=getattr(cfg, "latent_precheck_force_interval", 0),
+                warm_start_state=warm_start_state,
             )
             recurrence_debug = getattr(getattr(action_head, "model", None), "last_recurrence_debug", None)
 

@@ -596,6 +596,7 @@ def run_episode(
     episode_action_latencies_ms = []
     episode_step_logs = []
     prediction_step = 0
+    warm_start_state = None
     prev_action_vec = None
     prev_proprio_vec = None
 
@@ -642,7 +643,8 @@ def run_episode(
                     action_head=action_head,
                     proprio_projector=proprio_projector,
                     use_film=cfg.use_film,
-                    use_minivlm=cfg.use_minivlm
+                    use_minivlm=cfg.use_minivlm,
+                    warm_start_state=warm_start_state,
                 )
 
                 if torch.cuda.is_available():
@@ -672,6 +674,7 @@ def run_episode(
                     proprio_delta = float(np.linalg.norm(proprio_before_pred - prev_proprio_vec))
 
                 debug = recurrence_debug or {}
+                warm_start_state = debug.get("first_state")
                 recurrence_strategy = getattr(cfg, "recurrence_strategy", None)
                 recurrent_num_iter = getattr(cfg, "recurrent_num_iter", None)
                 fixed_k = int(recurrent_num_iter) if recurrence_strategy == "fixed" and recurrent_num_iter is not None else None
